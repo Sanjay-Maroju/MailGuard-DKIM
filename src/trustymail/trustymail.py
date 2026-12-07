@@ -17,6 +17,7 @@ import dns.reversename
 import requests
 import spf
 
+from .dkim_dns import lookup_dkim_selectors
 from .domain import Domain, get_public_suffix
 
 # A cache for SMTP scanning results
@@ -791,6 +792,15 @@ def dmarc_scan(resolver, domain):
         handle_error("[DMARC]", domain, error)
 
 
+def dkim_scan(resolver, domain, selectors=None):
+    """Scan a domain's DKIM selector TXT records and store structured results."""
+    results = lookup_dkim_selectors(resolver, domain.domain_name, selectors)
+    domain.dkim_results = results
+    for result in results:
+        if result.error:
+            handle_error("[DKIM]", domain, f"{result.selector}: {result.error}")
+
+
 def find_host_from_ip(resolver, ip_addr):
     """Find the host name for a given IP address."""
     # Use TCP, since we care about the content and correctness of the records
@@ -808,6 +818,7 @@ def scan(
     smtp_cache,
     scan_types,
     dns_hostnames,
+    dkim_selectors=None,
 ):
     """Parse a domain's DNS information for mail related records."""
     #
@@ -863,29 +874,34 @@ def scan(
 
     logging.debug(f"[{domain_name.lower()}]")
 
-    if scan_types["mx"] and domain.is_live:
+    if scan_types.get("mx", False) and domain.is_live:
         mx_scan(resolver, domain)
 
-    if scan_types["starttls"] and domain.is_live:
+    if scan_types.get("starttls", False) and domain.is_live:
         starttls_scan(domain, smtp_timeout, smtp_localhost, smtp_ports, smtp_cache)
 
-    if scan_types["spf"] and domain.is_live:
+    if scan_types.get("spf", False) and domain.is_live:
         spf_scan(resolver, domain)
 
-    if scan_types["dmarc"] and domain.is_live:
+    if scan_types.get("dmarc", False) and domain.is_live:
         dmarc_scan(resolver, domain)
+
+    if scan_types.get("dkim", False) and domain.is_live:
+        dkim_scan(resolver, domain, dkim_selectors)
 
     # If the user didn't specify any scans then run a full scan.
     if domain.is_live and not (
-        scan_types["mx"]
-        or scan_types["starttls"]
-        or scan_types["spf"]
-        or scan_types["dmarc"]
+        scan_types.get("mx", False)
+        or scan_types.get("starttls", False)
+        or scan_types.get("spf", False)
+        or scan_types.get("dmarc", False)
+        or scan_types.get("dkim", False)
     ):
         mx_scan(resolver, domain)
         starttls_scan(domain, smtp_timeout, smtp_localhost, smtp_ports, smtp_cache)
         spf_scan(resolver, domain)
         dmarc_scan(resolver, domain)
+        dkim_scan(resolver, domain, dkim_selectors)
 
     return domain
 
@@ -976,7 +992,12 @@ def generate_csv(domains, file_name):
         writer.writeheader()
 
         for domain in domains:
-            writer.writerow(domain.generate_results())
+            row = domain.generate_results()
+            if row.get("DKIM Results") is not None:
+                row["DKIM Results"] = json.dumps(
+                    row["DKIM Results"], separators=(",", ":")
+                )
+            writer.writerow(row)
             output_file.flush()
 
 

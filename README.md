@@ -200,3 +200,88 @@ details.
 ## License ##
 
 This project is in the worldwide [public domain](LICENSE).
+
+---
+
+## MailGuard DKIM Extension ##
+
+MailGuard DKIM extends `trustymail` with DKIM DNS public-key record discovery, RFC 6376 / RFC 8463 tag parsing, and structural public-key validation while preserving all existing MX, STARTTLS, SPF, and DMARC scanning functionality.
+
+> **Attribution & Scope Notice:** MailGuard DKIM is an independent extension built on top of the open-source [CISA `trustymail`](https://github.com/cisagov/trustymail) project. It is **not** an official CISA release or endorsed by CISA.
+
+### Features ###
+
+- Selector-based DNS TXT lookups at `<selector>._domainkey.<domain>` reusing `trustymail`'s `dnspython` resolver.
+- RFC 6376 Section 3.2 & Section 3.6.1 tag-value parsing (strict CRLF folding whitespace, case-sensitive tag names, duplicate rejection, mandatory `p=`, optional `v=DKIM1` position/value checks, unknown tag preservation).
+- Key revocation detection (`p=` empty).
+- Strict ASCII Base64 decoding (`decode_dkim_public_key`) and structural key validation:
+  - **RSA (`k=rsa`, default):** Canonical ASN.1 DER `RSAPublicKey` (`SEQUENCE { modulus INTEGER, publicExponent INTEGER }`).
+  - **Ed25519 (`k=ed25519`, RFC 8463):** Exact 32-byte raw public key length validation.
+  - **Other key types:** Distinguished cleanly as `unsupported_key_type` rather than malformed syntax.
+- Multiple TXT resource record diagnostics (`raw_records` preserves each separate TXT RDATA without concatenating across distinct RRs).
+
+### Installation & Setup ###
+
+```console
+git clone https://github.com/Sanjay-Maroju/MailGuard-DKIM.git
+cd MailGuard-DKIM
+pip install -r requirements-test.txt
+```
+
+### CLI Examples & Selector Usage ###
+
+```console
+# Full scan (includes MX, STARTTLS, SPF, DMARC, and DKIM with default selectors)
+trustymail example.com
+
+# DKIM-only scan using default candidate selectors
+trustymail example.com --dkim
+
+# DKIM-only scan with explicit comma-separated selectors
+trustymail example.com --dkim --dkim-selectors=google,selector1
+
+# JSON output
+trustymail example.com --dkim --dkim-selectors=google,selector1 --json
+```
+
+- `--dkim`: Only check DKIM records.
+- `--dkim-selectors=SELECTORS`: Comma-delimited list of selectors to query when `--dkim` is enabled (overrides defaults; whitespace around commas is trimmed; empty or invalid DNS labels are rejected). Passing `--dkim-selectors` without `--dkim` raises a CLI error.
+- **Default Selector Candidates (`DEFAULT_DKIM_SELECTORS`):** `default`, `google`, `selector1`, `selector2`, `k1`, `s1`, `s2`, `mail`.
+
+### Result Statuses ###
+
+Each tested selector produces a `DKIMSelectorResult` with one of the following `DKIMSelectorStatus` values:
+
+- `valid`: Record syntax and public-key structure passed validation.
+- `revoked`: Record contains an empty `p=` tag (revoked key).
+- `unsupported_key_type`: `k=` specifies an unsupported key algorithm (not `rsa` or `ed25519`).
+- `invalid_base64`: `p=` failed strict Base64 decoding.
+- `invalid_key_structure`: Decoded key failed RSA DER or Ed25519 length validation.
+- `malformed_record`: Record violated RFC 6376 tag-value syntax or tag rules.
+- `ignored_unsupported_version`: Record starts with a `v=` tag other than `DKIM1`.
+- `multiple_records`: Multiple separate TXT RRs returned for the same selector (individual values preserved in `raw_records`).
+- `invalid_selector`: Selector failed DNS label validation.
+- DNS lookup failures: `nxdomain`, `no_answer`, `timeout`, `no_nameservers`, `dns_error`.
+
+### CSV & JSON Output ###
+
+Every scanned `Domain` emits identical result keys:
+
+- `DKIM Scan Performed` (`True`/`False`)
+- `DKIM Selectors Tested` (comma-separated list or `None`)
+- `DKIM Records Found` (`True`/`False` if scanned, `None` if not scanned)
+- `DKIM Valid Selectors` (comma-separated list of `valid` selectors or `None`)
+- `DKIM Results` (structured list of selector result objects in JSON; compact JSON string in CSV)
+
+### DNS Error Handling & Limitations ###
+
+- **Domain Liveness:** A missing DKIM selector (`NXDOMAIN`, `NoAnswer`, `NoNameservers`, `Timeout`) **never** marks `Live` (`Domain.is_live`) as `False`, and one selector's DNS failure does not stop remaining selectors from being queried.
+- **Selector Discovery Limitation:** A finite list of common selectors cannot discover every selector in use; DKIM selectors are operational labels chosen by senders.
+- **DNS Validation vs. Signature Verification:** Valid DNS record structure does **not** prove an email signature is valid, and structural public-key validation does **not** establish cryptographic key strength or sender authenticity.
+- **RSA Encoding Note:** `validate_rsa_public_key_der` validates PKCS#1 `RSAPublicKey` DER directly rather than X.509 `SubjectPublicKeyInfo`.
+
+### Development & Testing ###
+
+```console
+pytest -v
+```

@@ -4,8 +4,9 @@ Usage:
   trustymail (INPUT ...) [options]
   trustymail (INPUT ...) [--output=OUTFILE] [--timeout=TIMEOUT]
   [--smtp-timeout=TIMEOUT] [--smtp-localhost=HOSTNAME] [--smtp-ports=PORTS]
-  [--no-smtp-cache] [--mx] [--starttls] [--spf] [--dmarc] [--debug] [--json]
-  [--dns=HOSTNAMES] [--psl-filename=FILENAME] [--psl-read-only]
+  [--no-smtp-cache] [--mx] [--starttls] [--spf] [--dmarc] [--dkim]
+  [--dkim-selectors=SELECTORS] [--debug] [--json] [--dns=HOSTNAMES]
+  [--psl-filename=FILENAME] [--psl-read-only]
   trustymail (-h | --help)
 
 Options:
@@ -28,6 +29,10 @@ Options:
                               (Implies --mx.)
   --spf                       Only check SPF records.
   --dmarc                     Only check DMARC records.
+  --dkim                      Only check DKIM records.
+  --dkim-selectors=SELECTORS  A comma-delimited list of DKIM selectors to
+                              query when --dkim is enabled.  (Default uses
+                              built-in common selector candidates.)
   --json                      Output is in JSON format.  (Default is CSV.)
   --debug                     Output should include more verbose logging.
   --dns=HOSTNAMES             A comma-delimited list of DNS servers to query
@@ -66,9 +71,31 @@ import docopt
 # Local imports
 from . import trustymail
 from ._version import __version__
+from .dkim_dns import (
+    InvalidSelectorError,
+    deduplicate_selectors,
+    validate_selector,
+)
 
 # The default ports to be checked to see if an SMTP server is listening.
 _DEFAULT_SMTP_PORTS = {25, 465, 587}
+
+
+def parse_dkim_selectors(raw_selectors, dkim_enabled):
+    """Parse and validate the ``--dkim-selectors`` CLI argument."""
+    if raw_selectors is not None and not dkim_enabled:
+        raise docopt.DocoptExit("--dkim-selectors requires --dkim")
+    if raw_selectors is None:
+        return None
+    entries = [entry.strip() for entry in raw_selectors.split(",")]
+    if not entries or any(entry == "" for entry in entries):
+        raise docopt.DocoptExit("DKIM selectors must not contain empty entries")
+    for entry in entries:
+        try:
+            validate_selector(entry)
+        except InvalidSelectorError as exc:
+            raise docopt.DocoptExit(str(exc)) from exc
+    return deduplicate_selectors(entries)
 
 
 def main():
@@ -124,12 +151,17 @@ def main():
     if args["--starttls"]:
         args["--mx"] = True
 
+    dkim_selectors = parse_dkim_selectors(
+        args["--dkim-selectors"], args["--dkim"]
+    )
+
     # User might not want every scan performed.
     scan_types = {
         "mx": args["--mx"],
         "starttls": args["--starttls"],
         "spf": args["--spf"],
         "dmarc": args["--dmarc"],
+        "dkim": args["--dkim"],
     }
 
     domain_scans = []
@@ -144,6 +176,7 @@ def main():
                 not args["--no-smtp-cache"],
                 scan_types,
                 dns_hostnames,
+                dkim_selectors,
             )
         )
 
