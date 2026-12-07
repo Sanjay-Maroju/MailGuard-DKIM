@@ -11,6 +11,20 @@ from publicsuffixlist.compat import PublicSuffixList
 from publicsuffixlist.update import updatePSL
 
 from . import PublicSuffixListFilename, PublicSuffixListReadOnly, trustymail
+from .dkim_dns import DKIMSelectorStatus
+
+_DKIM_RECORD_FOUND_STATUSES = frozenset(
+    {
+        DKIMSelectorStatus.VALID,
+        DKIMSelectorStatus.REVOKED,
+        DKIMSelectorStatus.UNSUPPORTED_KEY_TYPE,
+        DKIMSelectorStatus.INVALID_BASE64,
+        DKIMSelectorStatus.INVALID_KEY_STRUCTURE,
+        DKIMSelectorStatus.MALFORMED_RECORD,
+        DKIMSelectorStatus.IGNORED_UNSUPPORTED_VERSION,
+        DKIMSelectorStatus.MULTIPLE_RECORDS,
+    }
+)
 
 
 def get_psl():
@@ -116,6 +130,9 @@ class Domain:
         self.dmarc_has_forensic_uri = False
         self.dmarc_reports_address_error = False
 
+        # DKIM (None = not scanned; list of DKIMSelectorResult = scanned)
+        self.dkim_results = None
+
         # Syntax validity - default spf to false as the lack of an SPF is a bad thing.
         self.valid_spf = False
         self.valid_dmarc = True
@@ -187,6 +204,15 @@ class Domain:
         """
         if self.dmarc is not None:
             return len(self.dmarc) > 0
+        return None
+
+    def has_dkim(self):
+        """Check if any DKIM DNS TXT records were discovered for this domain."""
+        if self.dkim_results is not None:
+            return any(
+                result.status in _DKIM_RECORD_FOUND_STATUSES
+                for result in self.dkim_results
+            )
         return None
 
     def add_mx_record(self, record):
@@ -385,6 +411,38 @@ class Domain:
                 (
                     "DMARC Reporting Address Acceptance Error",
                     self.dmarc_reports_address_error,
+                ),
+                ("DKIM Scan Performed", self.dkim_results is not None),
+                (
+                    "DKIM Selectors Tested",
+                    (
+                        format_list([result.selector for result in self.dkim_results])
+                        if self.dkim_results is not None
+                        else None
+                    ),
+                ),
+                ("DKIM Records Found", self.has_dkim()),
+                (
+                    "DKIM Valid Selectors",
+                    (
+                        format_list(
+                            [
+                                result.selector
+                                for result in self.dkim_results
+                                if result.is_valid
+                            ]
+                        )
+                        if self.dkim_results is not None
+                        else None
+                    ),
+                ),
+                (
+                    "DKIM Results",
+                    (
+                        [result.to_dict() for result in self.dkim_results]
+                        if self.dkim_results is not None
+                        else None
+                    ),
                 ),
                 ("Syntax Errors", format_list(self.syntax_errors)),
                 ("Debug Info", format_list(self.debug_info)),
