@@ -43,8 +43,11 @@ def _build_rsa_pubkey_der(modulus: bytes, exponent: bytes) -> bytes:
 
 
 def test_base64_valid_decoding():
-    """Decode valid Base64 public-key data."""
+    """Decode valid Base64 public-key data with and without canonical padding."""
+    assert decode_dkim_public_key("QUJD") == b"ABC"
     assert decode_dkim_public_key("QUJDRA==") == b"ABCD"
+    assert decode_dkim_public_key("QUJDRQ==") == b"ABCE"
+    assert decode_dkim_public_key("QUJDREVGRw==") == b"ABCDEFG"
 
 
 def test_base64_invalid_characters_rejected():
@@ -53,10 +56,11 @@ def test_base64_invalid_characters_rejected():
         decode_dkim_public_key("QUJD$===")
 
 
-def test_base64_invalid_padding_rejected():
-    """Reject malformed Base64 padding."""
+@pytest.mark.parametrize("bad_b64", ["QUJD=", "QUJD==", "QUJE==", "Q==="])
+def test_base64_invalid_padding_rejected(bad_b64):
+    """Reject malformed, noncanonical, or excessive Base64 padding."""
     with pytest.raises(DKIMBase64Error):
-        decode_dkim_public_key("QUJD=")
+        decode_dkim_public_key(bad_b64)
 
 
 def test_base64_non_ascii_rejected():
@@ -197,7 +201,7 @@ def test_rsa_noncanonical_integer_encoding_rejected():
 
 def test_rsa_subject_public_key_info_not_accepted_as_pkcs1():
     """Reject X.509 SubjectPublicKeyInfo when PKCS#1 RSAPublicKey is expected."""
-    # SubjectPublicKeyInfo starts with SEQUENCE { SEQUENCE (AlgorithmIdentifier), BIT STRING }
+    # SubjectPublicKeyInfo starts with SEQUENCE { AlgorithmIdentifier, BIT STRING }
     spki_like = _der_tlv(
         0x30,
         _der_tlv(0x30, b"\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00")

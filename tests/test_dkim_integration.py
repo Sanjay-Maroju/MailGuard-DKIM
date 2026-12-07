@@ -28,9 +28,7 @@ class _FakeTxtRecord:
 
 def _valid_rsa_b64() -> str:
     """Return Base64-encoded canonical PKCS#1 RSAPublicKey DER."""
-    return base64.b64encode(b"\x30\x08\x02\x02\x01\x01\x02\x02\x01\x01").decode(
-        "ascii"
-    )
+    return base64.b64encode(b"\x30\x08\x02\x02\x01\x01\x02\x02\x01\x01").decode("ascii")
 
 
 def _valid_ed25519_b64() -> str:
@@ -78,7 +76,9 @@ def test_cli_dkim_without_selectors_uses_defaults():
     assert cli.parse_dkim_selectors(None, True) is None
 
 
-@pytest.mark.parametrize("bad_selectors", ["", "   ", "google,", "google,,s1", "bad;sel"])
+@pytest.mark.parametrize(
+    "bad_selectors", ["", "   ", "google,", "google,,s1", "bad;sel"]
+)
 def test_cli_rejects_empty_or_invalid_dkim_selectors(bad_selectors):
     """Reject empty entries and invalid DNS selector syntax in CLI args."""
     with pytest.raises(docopt.DocoptExit):
@@ -114,7 +114,13 @@ def test_scan_dkim_selective_only(monkeypatch, isolated_psl):
         "localhost",
         [25],
         False,
-        {"mx": False, "starttls": False, "spf": False, "dmarc": False, "dkim": True},
+        {
+            "mx": False,
+            "starttls": False,
+            "spf": False,
+            "dmarc": False,
+            "dkim": True,
+        },
         None,
         ["google", "s1"],
     )
@@ -182,8 +188,10 @@ def test_scan_backward_compatible_selective_without_dkim_key(monkeypatch, isolat
     assert domain.dkim_results is None
 
 
-def test_dkim_scan_uses_default_selectors_and_keeps_domain_live(monkeypatch, isolated_psl):
-    """Use DEFAULT_DKIM_SELECTORS when None is passed and keep is_live=True on NXDOMAIN."""
+def test_dkim_scan_uses_default_selectors_and_keeps_domain_live(
+    monkeypatch, isolated_psl
+):
+    """Use DEFAULT_DKIM_SELECTORS when None and keep is_live=True on NXDOMAIN."""
     queried = []
 
     class FakeResolver:
@@ -206,12 +214,20 @@ def test_dkim_scan_uses_default_selectors_and_keeps_domain_live(monkeypatch, iso
         "localhost",
         [25],
         False,
-        {"mx": False, "starttls": False, "spf": False, "dmarc": False, "dkim": True},
+        {
+            "mx": False,
+            "starttls": False,
+            "spf": False,
+            "dmarc": False,
+            "dkim": True,
+        },
         ["192.0.2.53"],
     )
 
     assert domain.is_live is True
-    assert queried == [f"{sel}._domainkey.example.test" for sel in DEFAULT_DKIM_SELECTORS]
+    assert queried == [
+        f"{sel}._domainkey.example.test" for sel in DEFAULT_DKIM_SELECTORS
+    ]
     assert domain.has_dkim() is False
     assert domain.generate_results()["DKIM Scan Performed"] is True
     assert domain.generate_results()["DKIM Records Found"] is False
@@ -243,7 +259,9 @@ def test_subdomain_does_not_inherit_dkim_from_base_domain(monkeypatch, isolated_
     assert sub.has_dkim() is None
 
 
-def test_consistent_result_keys_between_scanned_and_unscanned(monkeypatch, isolated_psl):
+def test_consistent_result_keys_between_scanned_and_unscanned(
+    monkeypatch, isolated_psl
+):
     """Produce identical result keys regardless of whether DKIM was scanned."""
     monkeypatch.setattr(trustymail, "spf_scan", Mock())
 
@@ -273,7 +291,13 @@ def test_consistent_result_keys_between_scanned_and_unscanned(monkeypatch, isola
         "localhost",
         [25],
         False,
-        {"mx": False, "starttls": False, "spf": False, "dmarc": False, "dkim": True},
+        {
+            "mx": False,
+            "starttls": False,
+            "spf": False,
+            "dmarc": False,
+            "dkim": True,
+        },
         None,
         ["google"],
     )
@@ -315,7 +339,13 @@ def test_json_and_csv_reporting_with_multiple_selectors(
         "localhost",
         [25],
         False,
-        {"mx": False, "starttls": False, "spf": False, "dmarc": False, "dkim": True},
+        {
+            "mx": False,
+            "starttls": False,
+            "spf": False,
+            "dmarc": False,
+            "dkim": True,
+        },
         None,
         ["rsa1", "revoked1", "ed1", "missing1"],
     )
@@ -356,7 +386,7 @@ def test_json_and_csv_reporting_with_multiple_selectors(
 def test_json_and_csv_retain_raw_records_for_multiple_txt_rrs(
     monkeypatch, isolated_psl, tmp_path
 ):
-    """Retain individual raw_records diagnostics in JSON and CSV for MULTIPLE_RECORDS."""
+    """Retain raw_records diagnostics in JSON and CSV for MULTIPLE_RECORDS."""
 
     class FakeResolver:
         def __init__(self, configure=True):
@@ -377,7 +407,13 @@ def test_json_and_csv_retain_raw_records_for_multiple_txt_rrs(
         "localhost",
         [25],
         False,
-        {"mx": False, "starttls": False, "spf": False, "dmarc": False, "dkim": True},
+        {
+            "mx": False,
+            "starttls": False,
+            "spf": False,
+            "dmarc": False,
+            "dkim": True,
+        },
         None,
         ["dup"],
     )
@@ -541,13 +577,26 @@ def test_json_and_csv_all_dkim_outcomes_and_existing_fields(
         "localhost",
         [25],
         False,
-        {"mx": False, "starttls": False, "spf": False, "dmarc": False, "dkim": True},
+        {
+            "mx": False,
+            "starttls": False,
+            "spf": False,
+            "dmarc": False,
+            "dkim": True,
+        },
         None,
         selectors,
     )
 
     json_obj = json.loads(trustymail.generate_json([domain]))[0]
-    for legacy_key in ("Domain", "Base Domain", "Live", "MX Record", "SPF Record", "DMARC Record"):
+    for legacy_key in (
+        "Domain",
+        "Base Domain",
+        "Live",
+        "MX Record",
+        "SPF Record",
+        "DMARC Record",
+    ):
         assert legacy_key in json_obj
 
     entries = json_obj["DKIM Results"]

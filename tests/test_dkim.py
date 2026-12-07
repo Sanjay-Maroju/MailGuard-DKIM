@@ -128,7 +128,7 @@ def test_case_sensitive_unknown_tag_preserved():
 
 
 def test_whitespace_around_separators_and_values():
-    """Handle CRLF folding whitespace around separators while preserving internal spaces."""
+    """Handle CRLF folding whitespace while preserving internal spaces."""
     raw = "  v = DKIM1 ;  k = rsa ;\t n = key rotation note ;\r\n p = QUJD  ; "
     record = parse_dkim_record(raw)
 

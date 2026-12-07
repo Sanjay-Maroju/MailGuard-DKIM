@@ -415,28 +415,34 @@ class Domain:
                 ("DKIM Scan Performed", self.dkim_results is not None),
                 (
                     "DKIM Selectors Tested",
-                    format_list([result.selector for result in self.dkim_results])
-                    if self.dkim_results is not None
-                    else None,
+                    (
+                        format_list([result.selector for result in self.dkim_results])
+                        if self.dkim_results is not None
+                        else None
+                    ),
                 ),
                 ("DKIM Records Found", self.has_dkim()),
                 (
                     "DKIM Valid Selectors",
-                    format_list(
-                        [
-                            result.selector
-                            for result in self.dkim_results
-                            if result.is_valid
-                        ]
-                    )
-                    if self.dkim_results is not None
-                    else None,
+                    (
+                        format_list(
+                            [
+                                result.selector
+                                for result in self.dkim_results
+                                if result.is_valid
+                            ]
+                        )
+                        if self.dkim_results is not None
+                        else None
+                    ),
                 ),
                 (
                     "DKIM Results",
-                    [result.to_dict() for result in self.dkim_results]
-                    if self.dkim_results is not None
-                    else None,
+                    (
+                        [result.to_dict() for result in self.dkim_results]
+                        if self.dkim_results is not None
+                        else None
+                    ),
                 ),
                 ("Syntax Errors", format_list(self.syntax_errors)),
                 ("Debug Info", format_list(self.debug_info)),

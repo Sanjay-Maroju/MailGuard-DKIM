@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import dns.exception
 import dns.resolver
 
-# cisagov Libraries
 from .dkim import DKIMRecord, DKIMRecordError, parse_dkim_record
 from .dkim_keys import (
     DKIMKeyStatus,
@@ -36,13 +35,6 @@ DEFAULT_DKIM_SELECTORS = (
 # RFC 6376 Section 3.1 / RFC 5321 sub-domain DNS label: 1-63 LDH characters
 _DNS_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 _MAX_DNS_NAME_LENGTH = 253
-
-# Matches a leading v= tag with optional RFC 6376 FWS
-_LEADING_VERSION_RE = re.compile(
-    r"^(?:(?:[ \t]*\r\n)?[ \t]+)*v(?:(?:[ \t]*\r\n)?[ \t]+)*="
-    r"(?:(?:[ \t]*\r\n)?[ \t]+)*([^;]*)"
-)
-_TRAILING_FWS_RE = re.compile(r"(?:(?:[ \t]*\r\n)?[ \t]+)+$")
 
 # Unquotes TXT presentation strings without inserting whitespace
 _TXT_QUOTE_RE = re.compile(r'^"|"$|" +"')
@@ -214,12 +206,61 @@ def _extract_txt_rdata(record: Any) -> str:
     return _TXT_QUOTE_RE.sub("", record.to_text())
 
 
+def _consume_fws(text: str, index: int) -> int:
+    """Advance ``index`` past zero or more RFC 6376 FWS sequences in O(n) time."""
+    length = len(text)
+    while index < length:
+        pos = index
+        while pos < length and text[pos] in (" ", "\t"):
+            pos += 1
+        if pos + 1 < length and text[pos] == "\r" and text[pos + 1] == "\n":
+            crlf_end = pos + 2
+            if crlf_end < length and text[crlf_end] in (" ", "\t"):
+                pos = crlf_end
+                while pos < length and text[pos] in (" ", "\t"):
+                    pos += 1
+                index = pos
+                continue
+        if pos > index:
+            index = pos
+            continue
+        break
+    return index
+
+
+def _strip_trailing_fws(text: str, start: int, end: int) -> str:
+    """Return ``text[start:end]`` with valid trailing RFC 6376 FWS removed."""
+    while end > start:
+        pos = end
+        while pos > start and text[pos - 1] in (" ", "\t"):
+            pos -= 1
+        if pos == end:
+            break
+        if pos >= start + 2 and text[pos - 2 : pos] == "\r\n":
+            end = pos - 2
+            continue
+        end = pos
+        break
+    return text[start:end]
+
+
 def _has_unsupported_version_prefix(record_text: str) -> Optional[str]:
     """Return the version string if record starts with ``v=`` other than DKIM1."""
-    match = _LEADING_VERSION_RE.match(record_text)
-    if not match:
+    idx = _consume_fws(record_text, 0)
+    if idx >= len(record_text) or record_text[idx] != "v":
         return None
-    version = _TRAILING_FWS_RE.sub("", match.group(1))
+    idx = _consume_fws(record_text, idx + 1)
+    if idx >= len(record_text) or record_text[idx] != "=":
+        return None
+    idx = _consume_fws(record_text, idx + 1)
+
+    end = record_text.find(";", idx)
+    if end == -1:
+        end = len(record_text)
+
+    version = _strip_trailing_fws(record_text, idx, end)
+    if "\r" in version or "\n" in version:
+        return None
     if version != "DKIM1":
         return version
     return None
@@ -351,7 +392,10 @@ def lookup_dkim_selector(
             query_name=query_name,
             status=DKIMSelectorStatus.IGNORED_UNSUPPORTED_VERSION,
             raw_record=raw_record,
-            error=f"Ignored record with unsupported DKIM version: {unsupported_version!r}",
+            error=(
+                f"Ignored record with unsupported DKIM version: "
+                f"{unsupported_version!r}"
+            ),
         )
 
     try:

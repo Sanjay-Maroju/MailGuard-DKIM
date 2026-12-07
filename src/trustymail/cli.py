@@ -151,9 +151,7 @@ def main():
     if args["--starttls"]:
         args["--mx"] = True
 
-    dkim_selectors = parse_dkim_selectors(
-        args["--dkim-selectors"], args["--dkim"]
-    )
+    dkim_selectors = parse_dkim_selectors(args["--dkim-selectors"], args["--dkim"])
 
     # User might not want every scan performed.
     scan_types = {

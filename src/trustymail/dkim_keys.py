@@ -8,7 +8,6 @@ from enum import Enum
 import re
 from typing import Optional, Tuple
 
-# cisagov Libraries
 from .dkim import DKIMRecord
 
 # RFC 6376 Section 2.8: FWS = [*WSP CRLF] 1*WSP, where WSP = SP / HTAB
@@ -101,9 +100,16 @@ def decode_dkim_public_key(public_key_data: str) -> bytes:
         ) from exc
 
     try:
-        return base64.b64decode(ascii_bytes, validate=True)
+        decoded = base64.b64decode(ascii_bytes, validate=True)
     except binascii.Error as exc:
         raise DKIMBase64Error(f"Invalid DKIM Base64 public key: {exc}") from exc
+
+    if base64.b64encode(decoded) != ascii_bytes:
+        raise DKIMBase64Error(
+            "Invalid DKIM Base64 public key: noncanonical or excessive padding"
+        )
+
+    return decoded
 
 
 def _read_der_tlv(data: bytes, offset: int) -> Tuple[int, bytes, int]:
@@ -134,9 +140,7 @@ def _read_der_tlv(data: bytes, offset: int) -> Tuple[int, bytes, int]:
     offset += 1
 
     if tag & 0x1F == 0x1F:
-        raise DKIMKeyStructureError(
-            f"Unsupported high-tag-number DER tag: 0x{tag:02x}"
-        )
+        raise DKIMKeyStructureError(f"Unsupported high-tag-number DER tag: 0x{tag:02x}")
 
     if offset >= len(data):
         raise DKIMKeyStructureError("Truncated DER structure: expected length")
@@ -206,9 +210,7 @@ def _validate_der_positive_integer(raw_int: bytes, field_name: str) -> None:
         )
 
     if int.from_bytes(raw_int, "big") == 0:
-        raise DKIMKeyStructureError(
-            f"Zero DER INTEGER is not valid for {field_name}"
-        )
+        raise DKIMKeyStructureError(f"Zero DER INTEGER is not valid for {field_name}")
 
 
 def validate_rsa_public_key_der(key_bytes: bytes) -> None:

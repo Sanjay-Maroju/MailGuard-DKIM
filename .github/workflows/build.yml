@@ -215,9 +215,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        exclude:
+          - platform: ubuntu-latest
+            python-version: "3.8"
         include:
           - platform: ubuntu-22.04
             python-version: "3.7"
+          - platform: ubuntu-24.04
+            python-version: "3.8"
         # We test on all of the latest platforms available to use with GitHub-
         # hosted runners for public repositories.
         platform:
@@ -351,9 +356,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        exclude:
+          - os: ubuntu-latest
+            python-version: "3.8"
         include:
           - os: ubuntu-22.04
             python-version: "3.7"
+          - os: ubuntu-24.04
+            python-version: "3.8"
         os:
           - ubuntu-latest
         python-version:
@@ -436,9 +446,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        exclude:
+          - platform: ubuntu-latest
+            python-version: "3.8"
         include:
           - platform: ubuntu-22.04
             python-version: "3.7"
+          - platform: ubuntu-24.04
+            python-version: "3.8"
         # We test on all of the latest platforms available to use with GitHub-
         # hosted runners for public repositories.
         platform:

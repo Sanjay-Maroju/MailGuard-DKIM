@@ -250,9 +250,10 @@ def test_integration_valid_rsa_and_ed25519():
         (b"v=DKIM1; k=rsa; p=bad!base64!", DKIMSelectorStatus.INVALID_BASE64),
         (b"v=DKIM1; k=rsa; p=QUJD", DKIMSelectorStatus.INVALID_KEY_STRUCTURE),
         (
-            f"v=DKIM1; k=ed25519; p={base64.b64encode(b'x' * 31).decode('ascii')}".encode(
-                "ascii"
-            ),
+            (
+                "v=DKIM1; k=ed25519; p="
+                f"{base64.b64encode(b'x' * 31).decode('ascii')}"
+            ).encode("ascii"),
             DKIMSelectorStatus.INVALID_KEY_STRUCTURE,
         ),
         (b"v=DKIM1; k=dsa; p=QUJD", DKIMSelectorStatus.UNSUPPORTED_KEY_TYPE),
@@ -299,3 +300,31 @@ def test_multiple_selectors_independent_results():
         DKIMSelectorStatus.VALID,
     ]
     assert resolver.query.call_count == 4
+
+
+@pytest.mark.parametrize(
+    ("raw_record", "expected_status"),
+    [
+        ("v=DKIM1; k=rsa; p=", DKIMSelectorStatus.REVOKED),
+        ("v=DKIM2; k=rsa; p=QUJD", DKIMSelectorStatus.IGNORED_UNSUPPORTED_VERSION),
+        ("v=spf1 -all", DKIMSelectorStatus.IGNORED_UNSUPPORTED_VERSION),
+        (" \t\r\n v=DKIM2; p=QUJD", DKIMSelectorStatus.IGNORED_UNSUPPORTED_VERSION),
+        (
+            "v \t=\r\n\tDKIM2 \r\n ; p=QUJD",
+            DKIMSelectorStatus.IGNORED_UNSUPPORTED_VERSION,
+        ),
+        ("v=DKIM1\r\n; k=rsa; p=QUJD", DKIMSelectorStatus.MALFORMED_RECORD),
+        ("v=DKIM2\r\n; p=QUJD", DKIMSelectorStatus.MALFORMED_RECORD),
+        (
+            ("\t" * 50000) + "v=DKIM2; p=QUJD",
+            DKIMSelectorStatus.IGNORED_UNSUPPORTED_VERSION,
+        ),
+    ],
+)
+def test_version_prefix_fws_and_redos_resilience(raw_record, expected_status):
+    """Handle version prefix FWS, malformed CRLF, and large tab inputs in O(n) time."""
+    resolver = _make_resolver(
+        lambda q, t, tcp: [_FakeTxtRecord(raw_record.encode("ascii"))]
+    )
+    result = lookup_dkim_selector(resolver, "example.com", "sel1")
+    assert result.status == expected_status
